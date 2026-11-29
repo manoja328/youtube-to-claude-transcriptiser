@@ -242,9 +242,38 @@ function setWidgetStatus(text, type = '') {
   status.className = `ytc-status ${type ? `ytc-${type}` : ''}`;
 }
 
+// Preferred spots for the widget when it sits below the title, best first
+const WIDGET_TARGETS = ['#above-the-fold #top-row', '#above-the-fold', '#info-contents', 'ytd-watch-metadata'];
+
+// False for elements that are detached or inside a hidden (display: none) section
+function isShown(el) {
+  return !!el && el.getClientRects().length > 0;
+}
+
+// Puts the widget somewhere visible. Safe to call repeatedly: YouTube can still
+// be loading, or can later hide or replace the section the widget is in.
+function placeWidget() {
+  if (!widgetEl || window.location.pathname !== '/watch') return;
+
+  if (settings.ytcWidgetPosition === 'floating') {
+    if (!widgetEl.isConnected) document.body.appendChild(widgetEl);
+    return;
+  }
+
+  if (isShown(widgetEl.parentElement)) return;
+  for (const selector of WIDGET_TARGETS) {
+    const target = Array.from(document.querySelectorAll(selector)).find(isShown);
+    if (target) {
+      target.insertAdjacentElement('afterend', widgetEl);
+      return;
+    }
+  }
+}
+
 function createWidget() {
   if (!settings.ytcWidgetVisible) return;
-  if (document.querySelector('.ytc-widget')) return;
+  if (widgetEl) return placeWidget();
+  document.querySelector('.ytc-widget')?.remove(); // left over from before an extension reload
   widgetEl = document.createElement('div');
   widgetEl.className = 'ytc-widget';
   if (settings.ytcWidgetPosition === 'floating') widgetEl.classList.add('ytc-floating');
@@ -258,24 +287,11 @@ function createWidget() {
   widgetEl.querySelector('[data-action="copy-transcript"]').addEventListener('click', () => copyTranscriptOnly());
   widgetEl.querySelector('[data-action="copy-prompt"]').addEventListener('click', () => copyWithPrompt());
 
-  if (settings.ytcWidgetPosition === 'floating') {
-    document.body.appendChild(widgetEl);
-  } else {
-    const targets = ['#above-the-fold #top-row', '#above-the-fold', '#info-contents', 'ytd-watch-metadata'];
-    const tryInsert = () => {
-      for (const sel of targets) {
-        const t = document.querySelector(sel);
-        if (t) { t.insertAdjacentElement('afterend', widgetEl); return true; }
-      }
-      return false;
-    };
-    if (!tryInsert()) {
-      const obs = new MutationObserver(() => { if (tryInsert()) obs.disconnect(); });
-      obs.observe(document.body, { childList: true, subtree: true });
-      setTimeout(() => obs.disconnect(), 15000);
-    }
-  }
+  placeWidget();
 }
+
+// Checked on a timer rather than on every DOM change, to keep the page responsive
+setInterval(placeWidget, 1000);
 
 // ─── Thumbnails ───
 
